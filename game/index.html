@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FREE BOUNTY RUN — Ghufron catches every free bounty on make.fun</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #0d0710; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: #fff; overflow: hidden;
+  }
+  #wrap { position: relative; width: min(100vw, 177.78vh); aspect-ratio: 16 / 9; }
+  canvas { width: 100%; height: 100%; display: block; background: #160a1e; border-radius: 6px; }
+  #hint {
+    position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%);
+    font-size: 13px; letter-spacing: .04em; color: rgba(255,255,255,.55);
+    background: rgba(0,0,0,.35); padding: 4px 12px; border-radius: 999px;
+    pointer-events: none; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="540"></canvas>
+  <div id="hint">← → / A D bergerak &nbsp;•&nbsp; P jeda &nbsp;•&nbsp; Enter mulai &nbsp;•&nbsp; tangkap FREE, hindari PAID</div>
+</div>
+<script>
+"use strict";
+/* FREE BOUNTY RUN — jawaban atas satu prompt, dijadikan game.
+   Prompt: "Apakah kamu bisa mengerjakan semua bounty baru yang di make fun
+   terutama yang free tanpa biaya?"
+   Jawaban gamenya: YA untuk semua bounty FREE, TIDAK untuk yang berbayar.
+   Satu kata kerja: bergerak kiri-kanan. Tangkap koin FREE ($0), hindari
+   koin PAID (berbayar). 60 detik, 3 nyawa, kombo menaik. */
+// ---------- setup ----------
+const cv = document.getElementById("game");
+const ctx = cv.getContext("2d");
+const W = 960, H = 540;
+const GROUND_Y = 492;
+const params = new URLSearchParams(location.search);
+const DEMO = params.get("demo") === "1";   // autopilot untuk rekaman video
+const MUTE = params.get("mute") === "1";
+
+// ---------- audio: bleeps disintesis, tanpa file ----------
+let actx = null;
+function beep(freq, dur, type, vol) {
+  if (MUTE) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type || "sine"; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol || 0.12, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + dur);
+  } catch (e) { /* audio is garnish, never gameplay */ }
+}
+const sfxCatch  = () => { beep(660, 0.09, "sine", 0.14); setTimeout(() => beep(990, 0.12, "sine", 0.12), 55); };
+const sfxGold   = () => { beep(880, 0.1, "triangle", 0.14); setTimeout(() => beep(1320, 0.16, "triangle", 0.12), 70); };
+const sfxHurt   = () => { beep(160, 0.22, "sawtooth", 0.16); setTimeout(() => beep(90, 0.25, "sawtooth", 0.14), 60); };
+const sfxOver   = () => { [523, 392, 330, 262].forEach((f, i) => setTimeout(() => beep(f, 0.22, "triangle", 0.13), i * 170)); };
+
+// ---------- state ----------
+let state = "menu";            // menu | play | pause | gameover
+let score = 0, combo = 0, bestCombo = 0, lives = 3, timeLeft = 60;
+let elapsed = 0, spawnT = 0, shake = 0, hitstop = 0, flash = 0;
+let items = [], parts = [], floats = [];
+let keys = {};
+const player = { x: W / 2, y: GROUND_Y - 34, w: 74, h: 68, vx: 0 };
+
+// ---------- helpers ----------
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const rand = (a, b) => a + Math.random() * (b - a);
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function burst(x, y, color, n, speed) {
+  for (let i = 0; i < n; i++) {
+    const p = parts.find(q => !q.on);
+    if (!p) return;
+    const a = Math.random() * Math.PI * 2, s = rand(speed * 0.3, speed);
+    p.on = true; p.x = x; p.y = y;
+    p.vx = Math.cos(a) * s; p.vy = Math.sin(a) * s - 60;
+    p.life = rand(0.35, 0.8); p.max = p.life; p.color = color; p.r = rand(2, 5);
+  }
+}
+for (let i = 0; i < 256; i++) parts.push({ on: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, color: "#fff", r: 3 });
+function floatText(x, y, text, color) { floats.push({ x, y, text, color, life: 1 }); }
+
+// ---------- spawning ----------
+function spawnItem() {
+  const roll = Math.random();
+  let kind = "free";
+  if (roll < 0.28) kind = "paid";
+  else if (roll < 0.36) kind = "gold";
+  const speed = rand(180, 260) + elapsed * 2.2;   // makin lama makin deras
+  items.push({
+    kind, x: rand(40, W - 40), y: -30, r: kind === "gold" ? 24 : 21,
+    vy: Math.min(speed, 400), vx: rand(-25, 25),
+    spin: rand(-2.4, 2.4), a: rand(0, Math.PI * 2),
+    label: kind === "free" ? "$0" : kind === "paid" ? "$5" : "$0",
+    sub: kind === "free" ? "FREE" : kind === "paid" ? "PAID" : "JACKPOT"
+  });
+}
+
+// ---------- update ----------
+function update(dt) {
+  elapsed += dt;
+  timeLeft = Math.max(0, 60 - elapsed);
+  if (timeLeft <= 0) return endGame();
+
+  // spawn rate ramps: 0.9s -> 0.45s
+  spawnT -= dt;
+  if (spawnT <= 0) { spawnItem(); spawnT = Math.max(0.45, 0.9 - elapsed * 0.008); }
+
+  // player: exponential friction + speed clamp (ACC 2600, MAXV 520)
+  let dir = 0;
+  if (keys.ArrowLeft || keys.KeyA) dir -= 1;
+  if (keys.ArrowRight || keys.KeyD) dir += 1;
+  if (DEMO) dir = demoSteer();
+  player.vx += dir * 2600 * dt;
+  player.vx *= Math.exp(-8 * dt);
+  player.vx = clamp(player.vx, -520, 520);
+  player.x = clamp(player.x + player.vx * dt, 44, W - 44);
+
+  // items
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    it.y += it.vy * dt; it.x += it.vx * dt; it.a += it.spin * dt;
+    if (it.x < it.r + 6 || it.x > W - it.r - 6) it.vx *= -1;
+    // circle-vs-rect catch test against the player box
+    const cx = clamp(it.x, player.x - player.w / 2, player.x + player.w / 2);
+    const cy = clamp(it.y, player.y - player.h / 2, player.y + player.h / 2);
+    const dx = it.x - cx, dy = it.y - cy;
+    if (dx * dx + dy * dy < it.r * it.r) { catchItem(it); items.splice(i, 1); continue; }
+    if (it.y > GROUND_Y + 30) {
+      if (it.kind !== "paid") { combo = 0; }   // free coin jatuh = kombo putus
+      items.splice(i, 1);
+    }
+  }
+  // particles + floats
+  for (const p of parts) {
+    if (!p.on) continue;
+    p.life -= dt; if (p.life <= 0) { p.on = false; continue; }
+    p.vy += 500 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+  }
+  for (let i = floats.length - 1; i >= 0; i--) {
+    floats[i].y -= 46 * dt; floats[i].life -= dt * 0.9;
+    if (floats[i].life <= 0) floats.splice(i, 1);
+  }
+  shake = Math.max(0, shake - dt * 2.4);
+  flash = Math.max(0, flash - dt * 3);
+  if (hitstop > 0) hitstop -= dt;
+}
+
+// autopilot: kejar koin FREE terdekat, menghindar dari PAID di atas kepala
+function demoSteer() {
+  let target = null, best = 1e9;
+  for (const it of items) {
+    if (it.kind === "paid") continue;
+    const d = (it.y < player.y ? 0 : 400) + Math.abs(it.x - player.x) * 0.4 + (GROUND_Y - it.y);
+    if (it.y > -10 && d < best) { best = d; target = it; }
+  }
+  // hindari paid yang jatuh tepat di atas pemain
+  for (const it of items) {
+    if (it.kind === "paid" && it.y > player.y - 260 && it.y < player.y && Math.abs(it.x - player.x) < 70) {
+      return it.x > player.x ? -1 : 1;
+    }
+  }
+  if (!target) return 0;
+  const diff = target.x - player.x;
+  return Math.abs(diff) < 8 ? 0 : diff > 0 ? 1 : -1;
+}
+
+function catchItem(it) {
+  if (it.kind === "paid") {
+    lives -= 1; combo = 0; shake = 1; hitstop = 0.09; flash = 1;
+    burst(player.x, player.y, "#ff5470", 26, 260);
+    floatText(player.x, player.y - 56, "BERBAYAR! -1 NYAWA", "#ff5470");
+    sfxHurt();
+    if (lives <= 0) return endGame();
+    return;
+  }
+  combo += 1; bestCombo = Math.max(bestCombo, combo);
+  const mult = Math.min(5, 1 + Math.floor(combo / 4));
+  const pts = (it.kind === "gold" ? 50 : 10) * mult;
+  score += pts;
+  burst(it.x, it.y, it.kind === "gold" ? "#ffd23f" : "#3ddc84", it.kind === "gold" ? 30 : 14, 220);
+  floatText(it.x, it.y - 26, "+" + pts + (mult > 1 ? "  x" + mult : ""), it.kind === "gold" ? "#ffd23f" : "#7dffb0");
+  if (it.kind === "gold") sfxGold(); else sfxCatch();
+}
+
+function endGame() {
+  if (state !== "play") return;
+  state = "gameover";
+  sfxOver();
+  burst(player.x, player.y - 20, "#c41c83", 40, 300);
+}
+
+function startGame() {
+  score = 0; combo = 0; bestCombo = 0; lives = 3; timeLeft = 60;
+  elapsed = 0; spawnT = 0.4; items = []; floats = [];
+  player.x = W / 2; player.vx = 0;
+  state = "play";
+}
+
+// ---------- drawing ----------
+function drawBackground() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#1d0b2e"); g.addColorStop(0.62, "#2c1040"); g.addColorStop(1, "#160a1e");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // bintang-bintang (posisi tetap dari hash, bukan acak tiap frame)
+  ctx.fillStyle = "rgba(255,255,255,.5)";
+  for (let i = 0; i < 70; i++) {
+    const x = (i * 137.5) % W, y = (i * 89.3) % 300, r = (i % 3) * 0.7 + 0.8;
+    ctx.globalAlpha = 0.25 + ((i * 7) % 10) / 18;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // papan bounty di kejauhan: siluet gedung + spanduk make.fun
+  ctx.fillStyle = "#22103a";
+  const skyline = [0, 90, 60, 140, 110, 80, 170, 120, 210, 90, 260, 150, 300, 100];
+  for (let i = 0; i < skyline.length; i += 2) {
+    ctx.fillRect(skyline[i] * 3.4, GROUND_Y - skyline[i + 1], 62, skyline[i + 1]);
+  }
+  // tanah: trotoar papan bounty
+  ctx.fillStyle = "#3a1c5c"; ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+  ctx.fillStyle = "#c41c83"; ctx.fillRect(0, GROUND_Y, W, 5);
+  ctx.fillStyle = "rgba(255,255,255,.08)";
+  for (let x = 20; x < W; x += 86) ctx.fillRect(x, GROUND_Y + 16, 52, 4);
+}
+
+function drawPlayer() {
+  const x = player.x, y = player.y;
+  const squash = Math.abs(player.vx) > 240 ? 0.94 : 1;
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(2 - squash, squash);
+  // bayangan
+  ctx.fillStyle = "rgba(0,0,0,.35)";
+  ctx.beginPath(); ctx.ellipse(0, 34, 34, 7, 0, 0, Math.PI * 2); ctx.fill();
+  // antena
+  ctx.strokeStyle = "#ffd23f"; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(0, -32); ctx.lineTo(0, -44); ctx.stroke();
+  ctx.fillStyle = "#ff5470";
+  ctx.beginPath(); ctx.arc(0, -47, 5, 0, Math.PI * 2); ctx.fill();
+  // badan robot
+  const bg = ctx.createLinearGradient(-26, -32, 26, 34);
+  bg.addColorStop(0, "#4cc9ff"); bg.addColorStop(1, "#1d7fd6");
+  ctx.fillStyle = bg; roundRect(-26, -32, 52, 62, 12); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.65)"; ctx.lineWidth = 2; ctx.stroke();
+  // mata (visor)
+  ctx.fillStyle = "#0d2137"; roundRect(-19, -22, 38, 16, 8); ctx.fill();
+  ctx.fillStyle = "#b8f3ff";
+  ctx.beginPath(); ctx.arc(-9, -14, 4.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(9, -14, 4.5, 0, Math.PI * 2); ctx.fill();
+  // dada: lencana "$0"
+  ctx.fillStyle = "#fff"; roundRect(-15, 2, 30, 18, 9); ctx.fill();
+  ctx.fillStyle = "#1d7fd6"; ctx.font = "bold 13px system-ui, sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText("$0", 0, 12);
+  // kaki
+  ctx.fillStyle = "#155a94";
+  roundRect(-20, 28, 15, 8, 4); ctx.fill();
+  roundRect(5, 28, 15, 8, 4); ctx.fill();
+  ctx.restore();
+}
+
+function drawItem(it) {
+  ctx.save();
+  ctx.translate(it.x, it.y);
+  ctx.rotate(Math.sin(it.a) * 0.18);
+  const paid = it.kind === "paid", gold = it.kind === "gold";
+  const edge = paid ? "#ff5470" : gold ? "#e8a91c" : "#2bb673";
+  const face = paid ? "#ff8fa3" : gold ? "#ffe066" : "#7dffb0";
+  // koin
+  const g = ctx.createRadialGradient(-6, -8, 4, 0, 0, it.r + 4);
+  g.addColorStop(0, "#ffffff"); g.addColorStop(0.25, face); g.addColorStop(1, edge);
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0, 0, it.r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 2.5; ctx.stroke();
+  // label harga
+  ctx.fillStyle = paid ? "#7a0e22" : "#0b3d24";
+  ctx.font = "bold 15px system-ui, sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(it.label, 0, -2);
+  ctx.font = "bold 9px system-ui, sans-serif";
+  ctx.fillText(it.sub, 0, 11);
+  // paid: garis larangan
+  if (paid) {
+    ctx.strokeStyle = "#7a0e22"; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(-it.r + 4, it.r - 4); ctx.lineTo(it.r - 4, -it.r + 4); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawHUD() {
+  ctx.textBaseline = "alphabetic";
+  // skor
+  ctx.fillStyle = "rgba(0,0,0,.4)"; roundRect(16, 14, 250, 64, 12); ctx.fill();
+  ctx.fillStyle = "#ffd23f"; ctx.font = "bold 30px system-ui, sans-serif"; ctx.textAlign = "left";
+  ctx.fillText("SKOR " + score, 30, 44);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 14px system-ui, sans-serif";
+  ctx.fillText("KOMBO x" + Math.min(5, 1 + Math.floor(combo / 4)) + "  •  terbaik x" + Math.min(5, 1 + Math.floor(bestCombo / 4)), 30, 66);
+  // timer
+  ctx.fillStyle = "rgba(0,0,0,.4)"; roundRect(W - 266, 14, 250, 64, 12); ctx.fill();
+  ctx.fillStyle = timeLeft <= 10 ? "#ff5470" : "#fff";
+  ctx.font = "bold 30px system-ui, sans-serif"; ctx.textAlign = "right";
+  ctx.fillText(Math.ceil(timeLeft) + " dtk", W - 30, 44);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 14px system-ui, sans-serif";
+  ctx.fillText("60 DETIK • TANGKAP FREE", W - 30, 66);
+  // nyawa (hati)
+  ctx.textAlign = "left";
+  for (let i = 0; i < 3; i++) {
+    const x = W / 2 - 40 + i * 42, y = 40;
+    ctx.fillStyle = i < lives ? "#ff5470" : "rgba(255,255,255,.18)";
+    ctx.beginPath();
+    ctx.moveTo(x, y + 8);
+    ctx.bezierCurveTo(x - 13, y - 6, x - 6, y - 14, x, y - 5);
+    ctx.bezierCurveTo(x + 6, y - 14, x + 13, y - 6, x, y + 8);
+    ctx.fill();
+  }
+  ctx.fillStyle = "#fff"; ctx.font = "bold 12px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText("NYAWA", W / 2, 66);
+}
+
+function drawParticles() {
+  for (const p of parts) {
+    if (!p.on) continue;
+    ctx.globalAlpha = Math.max(0, p.life / p.max);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = "center";
+  for (const f of floats) {
+    ctx.globalAlpha = Math.max(0, f.life);
+    ctx.fillStyle = f.color; ctx.font = "bold 20px system-ui, sans-serif";
+    ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function panel(x, y, w, h) {
+  ctx.fillStyle = "rgba(10,4,16,.82)"; roundRect(x, y, w, h, 18); ctx.fill();
+  ctx.strokeStyle = "#c41c83"; ctx.lineWidth = 3; ctx.stroke();
+}
+
+function drawMenu() {
+  panel(180, 64, 600, 340);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#ffd23f"; ctx.font = "bold 54px system-ui, sans-serif";
+  ctx.fillText("FREE BOUNTY RUN", W / 2, 130);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 20px system-ui, sans-serif";
+  ctx.fillText("Ghufron menangkap semua bounty FREE di make.fun", W / 2, 168);
+  ctx.fillStyle = "#c9b8d6"; ctx.font = "17px system-ui, sans-serif";
+  ctx.fillText("“Apakah kamu bisa mengerjakan semua bounty baru", W / 2, 206);
+  ctx.fillText("di make.fun, terutama yang free tanpa biaya?”", W / 2, 230);
+  ctx.fillStyle = "#7dffb0"; ctx.font = "bold 20px system-ui, sans-serif";
+  ctx.fillText("JAWABAN: YA — yang gratis saja!", W / 2, 268);
+  ctx.fillStyle = "#fff"; ctx.font = "17px system-ui, sans-serif";
+  ctx.fillText("🟢 Tangkap FREE ($0)  •  🔴 Hindari PAID (berbayar)", W / 2, 306);
+  ctx.fillText("60 detik • 3 nyawa • kombo sampai x5", W / 2, 334);
+  ctx.fillStyle = "#ffd23f"; ctx.font = "bold 22px system-ui, sans-serif";
+  ctx.fillText("Tekan ENTER untuk mulai", W / 2, 380);
+}
+
+function drawPause() {
+  ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = "center"; ctx.fillStyle = "#fff";
+  ctx.font = "bold 44px system-ui, sans-serif";
+  ctx.fillText("JEDA", W / 2, H / 2 - 8);
+  ctx.font = "18px system-ui, sans-serif";
+  ctx.fillText("Tekan P untuk lanjut", W / 2, H / 2 + 30);
+}
+
+function drawGameOver() {
+  panel(230, 96, 500, 348);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#ffd23f"; ctx.font = "bold 46px system-ui, sans-serif";
+  ctx.fillText("WAKTU HABIS!", W / 2, 168);
+  ctx.fillStyle = "#fff"; ctx.font = "bold 26px system-ui, sans-serif";
+  ctx.fillText("Skor akhir: " + score, W / 2, 222);
+  ctx.fillStyle = "#c9b8d6"; ctx.font = "18px system-ui, sans-serif";
+  ctx.fillText("Kombo terbaik: x" + Math.min(5, 1 + Math.floor(bestCombo / 4)) + "  •  Nyawa tersisa: " + lives, W / 2, 258);
+  ctx.fillStyle = "#7dffb0"; ctx.font = "bold 20px system-ui, sans-serif";
+  ctx.fillText("Semua bounty FREE dikerjakan. Yang PAID dilewati.", W / 2, 300);
+  ctx.fillStyle = "#fff"; ctx.font = "18px system-ui, sans-serif";
+  ctx.fillText("Ayo bangun game-mu sendiri di make.fun", W / 2, 336);
+  ctx.fillStyle = "#ffd23f"; ctx.font = "bold 20px system-ui, sans-serif";
+  ctx.fillText("Tekan ENTER untuk main lagi", W / 2, 388);
+}
+
+function draw() {
+  ctx.save();
+  if (shake > 0) ctx.translate(rand(-1, 1) * shake * 9, rand(-1, 1) * shake * 9);
+  drawBackground();
+  if (state === "menu") { drawPlayer(); drawMenu(); }
+  else {
+    for (const it of items) drawItem(it);
+    drawPlayer();
+    drawParticles();
+    drawHUD();
+    if (state === "pause") drawPause();
+    if (state === "gameover") drawGameOver();
+  }
+  if (flash > 0) { ctx.fillStyle = "rgba(255,60,90," + (flash * 0.22) + ")"; ctx.fillRect(-20, -20, W + 40, H + 40); }
+  ctx.restore();
+}
+
+// ---------- loop: fixed 1/60 timestep, dt clamped ----------
+let last = performance.now(), acc = 0;
+function frame(now) {
+  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  if (state === "play") {
+    if (hitstop > 0) { hitstop -= dt; }
+    else { acc += dt; while (acc >= 1 / 60) { update(1 / 60); acc -= 1 / 60; if (state !== "play") break; } }
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+// ---------- input ----------
+addEventListener("keydown", (e) => {
+  keys[e.code] = true;
+  if (["ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+  if (e.code === "Enter" || e.code === "Space") {
+    if (state === "menu" || state === "gameover") startGame();
+  }
+  if (e.code === "KeyP" && (state === "play" || state === "pause")) {
+    state = state === "play" ? "pause" : "play";
+  }
+  if (e.code === "KeyM") { /* mute toggle is a URL param; key kept for players */ }
+});
+addEventListener("keyup", (e) => { keys[e.code] = false; });
+cv.addEventListener("pointermove", (e) => {
+  if (state !== "play") return;
+  const r = cv.getBoundingClientRect();
+  player.x = clamp((e.clientX - r.left) / r.width * W, 44, W - 44);
+});
+cv.addEventListener("pointerdown", () => {
+  if (state === "menu" || state === "gameover") startGame();
+});
+if (DEMO) startGame();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
