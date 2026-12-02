@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -25,26 +25,26 @@
 <body>
 <div id="wrap">
   <canvas id="game" width="960" height="540"></canvas>
-  <div id="hint">← → / A D bergerak &nbsp;•&nbsp; P jeda &nbsp;•&nbsp; Enter mulai &nbsp;•&nbsp; tangkap FREE, hindari PAID</div>
+  <div id="hint">← → / A D to move &nbsp;•&nbsp; P to pause &nbsp;•&nbsp; Enter to start &nbsp;•&nbsp; catch FREE, dodge PAID</div>
 </div>
 <script>
 "use strict";
-/* FREE BOUNTY RUN — jawaban atas satu prompt, dijadikan game.
-   Prompt: "Apakah kamu bisa mengerjakan semua bounty baru yang di make fun
-   terutama yang free tanpa biaya?"
-   Jawaban gamenya: YA untuk semua bounty FREE, TIDAK untuk yang berbayar.
-   Satu kata kerja: bergerak kiri-kanan. Tangkap koin FREE ($0), hindari
-   koin PAID (berbayar). 60 detik, 3 nyawa, kombo menaik. */
+/* FREE BOUNTY RUN — the answer to one prompt, turned into a game.
+   Prompt: "Can you work on all the new bounties on make.fun,
+   especially the ones that are free?"
+   The game's answer: YES for every FREE bounty, NO for the paid ones.
+   One verb: move left-right. Catch FREE coins ($0), dodge
+   PAID coins (cost money). 60 seconds, 3 lives, rising combo. */
 // ---------- setup ----------
 const cv = document.getElementById("game");
 const ctx = cv.getContext("2d");
 const W = 960, H = 540;
 const GROUND_Y = 492;
 const params = new URLSearchParams(location.search);
-const DEMO = params.get("demo") === "1";   // autopilot untuk rekaman video
+const DEMO = params.get("demo") === "1";   // autopilot for video recording
 const MUTE = params.get("mute") === "1";
 
-// ---------- audio: bleeps disintesis, tanpa file ----------
+// ---------- audio: synthesized bleeps, no files ----------
 let actx = null;
 function beep(freq, dur, type, vol) {
   if (MUTE) return;
@@ -66,7 +66,7 @@ const sfxOver   = () => { [523, 392, 330, 262].forEach((f, i) => setTimeout(() =
 
 // ---------- state ----------
 let state = "menu";            // menu | play | pause | gameover
-let overReason = "time";       // "time" = 60 detik habis, "lives" = nyawa habis
+let overReason = "time";       // "time" = 60 seconds up, "lives" = out of lives
 let score = 0, combo = 0, bestCombo = 0, lives = 3, timeLeft = 60;
 let elapsed = 0, spawnT = 0, shake = 0, hitstop = 0, flash = 0;
 let items = [], parts = [], floats = [];
@@ -104,7 +104,7 @@ function spawnItem() {
   let kind = "free";
   if (roll < 0.28) kind = "paid";
   else if (roll < 0.36) kind = "gold";
-  const speed = rand(180, 260) + elapsed * 2.2;   // makin lama makin deras
+  const speed = rand(180, 260) + elapsed * 2.2;   // faster over time
   items.push({
     kind, x: rand(40, W - 40), y: -30, r: kind === "gold" ? 24 : 21,
     vy: Math.min(speed, 400), vx: rand(-25, 25),
@@ -145,7 +145,7 @@ function update(dt) {
     const dx = it.x - cx, dy = it.y - cy;
     if (dx * dx + dy * dy < it.r * it.r) { catchItem(it); items.splice(i, 1); continue; }
     if (it.y > GROUND_Y + 30) {
-      if (it.kind !== "paid") { combo = 0; }   // free coin jatuh = kombo putus
+      if (it.kind !== "paid") { combo = 0; }   // a dropped FREE coin breaks the combo
       items.splice(i, 1);
     }
   }
@@ -164,7 +164,7 @@ function update(dt) {
   if (hitstop > 0) hitstop -= dt;
 }
 
-// autopilot: kejar koin FREE terdekat, menghindar dari PAID di atas kepala
+// autopilot: chase the nearest FREE coin, dodge PAID coins overhead
 function demoSteer() {
   let target = null, best = 1e9;
   for (const it of items) {
@@ -172,7 +172,7 @@ function demoSteer() {
     const d = (it.y < player.y ? 0 : 400) + Math.abs(it.x - player.x) * 0.4 + (GROUND_Y - it.y);
     if (it.y > -10 && d < best) { best = d; target = it; }
   }
-  // hindari paid yang jatuh tepat di atas pemain
+  // dodge a paid coin falling right above the player
   for (const it of items) {
     if (it.kind === "paid" && it.y > player.y - 260 && it.y < player.y && Math.abs(it.x - player.x) < 70) {
       return it.x > player.x ? -1 : 1;
@@ -187,7 +187,7 @@ function catchItem(it) {
   if (it.kind === "paid") {
     lives -= 1; combo = 0; shake = 1; hitstop = 0.09; flash = 1;
     burst(player.x, player.y, "#ff5470", 26, 260);
-    floatText(player.x, player.y - 56, "BERBAYAR! -1 NYAWA", "#ff5470");
+    floatText(player.x, player.y - 56, "PAID! -1 LIFE", "#ff5470");
     sfxHurt();
     if (lives <= 0) { overReason = "lives"; return endGame(); }
     return;
@@ -220,7 +220,7 @@ function drawBackground() {
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, "#1d0b2e"); g.addColorStop(0.62, "#2c1040"); g.addColorStop(1, "#160a1e");
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  // bintang-bintang (posisi tetap dari hash, bukan acak tiap frame)
+  // stars (fixed positions from a hash, not random each frame)
   ctx.fillStyle = "rgba(255,255,255,.5)";
   for (let i = 0; i < 70; i++) {
     const x = (i * 137.5) % W, y = (i * 89.3) % 300, r = (i % 3) * 0.7 + 0.8;
@@ -228,13 +228,13 @@ function drawBackground() {
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
   ctx.globalAlpha = 1;
-  // papan bounty di kejauhan: siluet gedung + spanduk make.fun
+  // bounty board in the distance: building silhouettes + make.fun banner
   ctx.fillStyle = "#22103a";
   const skyline = [0, 90, 60, 140, 110, 80, 170, 120, 210, 90, 260, 150, 300, 100];
   for (let i = 0; i < skyline.length; i += 2) {
     ctx.fillRect(skyline[i] * 3.4, GROUND_Y - skyline[i + 1], 62, skyline[i + 1]);
   }
-  // tanah: trotoar papan bounty
+  // ground: bounty-board sidewalk
   ctx.fillStyle = "#3a1c5c"; ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
   ctx.fillStyle = "#c41c83"; ctx.fillRect(0, GROUND_Y, W, 5);
   ctx.fillStyle = "rgba(255,255,255,.08)";
@@ -246,30 +246,30 @@ function drawPlayer() {
   const squash = Math.abs(player.vx) > 240 ? 0.94 : 1;
   ctx.save();
   ctx.translate(x, y); ctx.scale(2 - squash, squash);
-  // bayangan
+  // shadow
   ctx.fillStyle = "rgba(0,0,0,.35)";
   ctx.beginPath(); ctx.ellipse(0, 34, 34, 7, 0, 0, Math.PI * 2); ctx.fill();
-  // antena
+  // antenna
   ctx.strokeStyle = "#ffd23f"; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.moveTo(0, -32); ctx.lineTo(0, -44); ctx.stroke();
   ctx.fillStyle = "#ff5470";
   ctx.beginPath(); ctx.arc(0, -47, 5, 0, Math.PI * 2); ctx.fill();
-  // badan robot
+  // robot body
   const bg = ctx.createLinearGradient(-26, -32, 26, 34);
   bg.addColorStop(0, "#4cc9ff"); bg.addColorStop(1, "#1d7fd6");
   ctx.fillStyle = bg; roundRect(-26, -32, 52, 62, 12); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.65)"; ctx.lineWidth = 2; ctx.stroke();
-  // mata (visor)
+  // eyes (visor)
   ctx.fillStyle = "#0d2137"; roundRect(-19, -22, 38, 16, 8); ctx.fill();
   ctx.fillStyle = "#b8f3ff";
   ctx.beginPath(); ctx.arc(-9, -14, 4.5, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(9, -14, 4.5, 0, Math.PI * 2); ctx.fill();
-  // dada: lencana "$0"
+  // chest: "$0" badge
   ctx.fillStyle = "#fff"; roundRect(-15, 2, 30, 18, 9); ctx.fill();
   ctx.fillStyle = "#1d7fd6"; ctx.font = "bold 13px system-ui, sans-serif";
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.fillText("$0", 0, 12);
-  // kaki
+  // feet
   ctx.fillStyle = "#155a94";
   roundRect(-20, 28, 15, 8, 4); ctx.fill();
   roundRect(5, 28, 15, 8, 4); ctx.fill();
@@ -283,20 +283,20 @@ function drawItem(it) {
   const paid = it.kind === "paid", gold = it.kind === "gold";
   const edge = paid ? "#ff5470" : gold ? "#e8a91c" : "#2bb673";
   const face = paid ? "#ff8fa3" : gold ? "#ffe066" : "#7dffb0";
-  // koin
+  // coin
   const g = ctx.createRadialGradient(-6, -8, 4, 0, 0, it.r + 4);
   g.addColorStop(0, "#ffffff"); g.addColorStop(0.25, face); g.addColorStop(1, edge);
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(0, 0, it.r, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 2.5; ctx.stroke();
-  // label harga
+  // price label
   ctx.fillStyle = paid ? "#7a0e22" : "#0b3d24";
   ctx.font = "bold 15px system-ui, sans-serif";
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.fillText(it.label, 0, -2);
   ctx.font = "bold 9px system-ui, sans-serif";
   ctx.fillText(it.sub, 0, 11);
-  // paid: garis larangan
+  // paid: prohibition line
   if (paid) {
     ctx.strokeStyle = "#7a0e22"; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(-it.r + 4, it.r - 4); ctx.lineTo(it.r - 4, -it.r + 4); ctx.stroke();
@@ -306,20 +306,20 @@ function drawItem(it) {
 
 function drawHUD() {
   ctx.textBaseline = "alphabetic";
-  // skor
+  // score
   ctx.fillStyle = "rgba(0,0,0,.4)"; roundRect(16, 14, 250, 64, 12); ctx.fill();
   ctx.fillStyle = "#ffd23f"; ctx.font = "bold 30px system-ui, sans-serif"; ctx.textAlign = "left";
-  ctx.fillText("SKOR " + score, 30, 44);
+  ctx.fillText("SCORE " + score, 30, 44);
   ctx.fillStyle = "#fff"; ctx.font = "bold 14px system-ui, sans-serif";
-  ctx.fillText("KOMBO x" + Math.min(5, 1 + Math.floor(combo / 4)) + "  •  terbaik x" + Math.min(5, 1 + Math.floor(bestCombo / 4)), 30, 66);
+  ctx.fillText("COMBO x" + Math.min(5, 1 + Math.floor(combo / 4)) + "  •  best x" + Math.min(5, 1 + Math.floor(bestCombo / 4)), 30, 66);
   // timer
   ctx.fillStyle = "rgba(0,0,0,.4)"; roundRect(W - 266, 14, 250, 64, 12); ctx.fill();
   ctx.fillStyle = timeLeft <= 10 ? "#ff5470" : "#fff";
   ctx.font = "bold 30px system-ui, sans-serif"; ctx.textAlign = "right";
-  ctx.fillText(Math.ceil(timeLeft) + " dtk", W - 30, 44);
+  ctx.fillText(Math.ceil(timeLeft) + " sec", W - 30, 44);
   ctx.fillStyle = "#fff"; ctx.font = "bold 14px system-ui, sans-serif";
-  ctx.fillText("60 DETIK • TANGKAP FREE", W - 30, 66);
-  // nyawa (hati)
+  ctx.fillText("60 SECONDS • CATCH FREE", W - 30, 66);
+  // lives (hearts)
   ctx.textAlign = "left";
   for (let i = 0; i < 3; i++) {
     const x = W / 2 - 40 + i * 42, y = 40;
@@ -331,7 +331,7 @@ function drawHUD() {
     ctx.fill();
   }
   ctx.fillStyle = "#fff"; ctx.font = "bold 12px system-ui, sans-serif"; ctx.textAlign = "center";
-  ctx.fillText("NYAWA", W / 2, 66);
+  ctx.fillText("LIVES", W / 2, 66);
 }
 
 function drawParticles() {
@@ -362,44 +362,44 @@ function drawMenu() {
   ctx.fillStyle = "#ffd23f"; ctx.font = "bold 54px system-ui, sans-serif";
   ctx.fillText("FREE BOUNTY RUN", W / 2, 130);
   ctx.fillStyle = "#fff"; ctx.font = "bold 20px system-ui, sans-serif";
-  ctx.fillText("Ghufron menangkap semua bounty FREE di make.fun", W / 2, 168);
+  ctx.fillText("Ghufron catches every FREE bounty on make.fun", W / 2, 168);
   ctx.fillStyle = "#c9b8d6"; ctx.font = "17px system-ui, sans-serif";
-  ctx.fillText("“Apakah kamu bisa mengerjakan semua bounty baru", W / 2, 206);
-  ctx.fillText("di make.fun, terutama yang free tanpa biaya?”", W / 2, 230);
+  ctx.fillText("“Can you work on all the new bounties", W / 2, 206);
+  ctx.fillText("on make.fun, especially the free ones?”", W / 2, 230);
   ctx.fillStyle = "#7dffb0"; ctx.font = "bold 20px system-ui, sans-serif";
-  ctx.fillText("JAWABAN: YA — yang gratis saja!", W / 2, 268);
+  ctx.fillText("ANSWER: YES — free ones only!", W / 2, 268);
   ctx.fillStyle = "#fff"; ctx.font = "17px system-ui, sans-serif";
-  ctx.fillText("🟢 Tangkap FREE ($0)  •  🔴 Hindari PAID (berbayar)", W / 2, 306);
-  ctx.fillText("60 detik • 3 nyawa • kombo sampai x5", W / 2, 334);
+  ctx.fillText("🟢 Catch FREE ($0)  •  🔴 Dodge PAID (costs money)", W / 2, 306);
+  ctx.fillText("60 seconds • 3 lives • combo up to x5", W / 2, 334);
   ctx.fillStyle = "#ffd23f"; ctx.font = "bold 22px system-ui, sans-serif";
-  ctx.fillText("Tekan ENTER untuk mulai", W / 2, 380);
+  ctx.fillText("Press ENTER to start", W / 2, 380);
 }
 
 function drawPause() {
   ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(0, 0, W, H);
   ctx.textAlign = "center"; ctx.fillStyle = "#fff";
   ctx.font = "bold 44px system-ui, sans-serif";
-  ctx.fillText("JEDA", W / 2, H / 2 - 8);
+  ctx.fillText("PAUSED", W / 2, H / 2 - 8);
   ctx.font = "18px system-ui, sans-serif";
-  ctx.fillText("Tekan P untuk lanjut", W / 2, H / 2 + 30);
+  ctx.fillText("Press P to resume", W / 2, H / 2 + 30);
 }
 
 function drawGameOver() {
   panel(230, 96, 500, 348);
   ctx.textAlign = "center";
   ctx.fillStyle = "#ffd23f"; ctx.font = "bold 46px system-ui, sans-serif";
-  ctx.fillText(overReason === "lives" ? "NYAWA HABIS!" : "WAKTU HABIS!", W / 2, 168);
+  ctx.fillText(overReason === "lives" ? "OUT OF LIVES!" : "TIME'S UP!", W / 2, 168);
   ctx.fillStyle = "#fff"; ctx.font = "bold 26px system-ui, sans-serif";
-  ctx.fillText("Skor akhir: " + score, W / 2, 218);
+  ctx.fillText("Final score: " + score, W / 2, 218);
   ctx.fillStyle = "#c9b8d6"; ctx.font = "18px system-ui, sans-serif";
-  ctx.fillText("Kombo terbaik: x" + Math.min(5, 1 + Math.floor(bestCombo / 4)) + "  •  Nyawa tersisa: " + lives, W / 2, 254);
+  ctx.fillText("Best combo: x" + Math.min(5, 1 + Math.floor(bestCombo / 4)) + "  •  Lives left: " + lives, W / 2, 254);
   ctx.fillStyle = "#7dffb0"; ctx.font = "bold 18px system-ui, sans-serif";
-  ctx.fillText("Semua bounty FREE dikerjakan.", W / 2, 292);
-  ctx.fillText("Yang PAID dilewati.", W / 2, 316);
+  ctx.fillText("Every FREE bounty done.", W / 2, 292);
+  ctx.fillText("PAID ones skipped.", W / 2, 316);
   ctx.fillStyle = "#fff"; ctx.font = "18px system-ui, sans-serif";
-  ctx.fillText("Ayo bangun game-mu sendiri di make.fun", W / 2, 352);
+  ctx.fillText("Come build your own game on make.fun", W / 2, 352);
   ctx.fillStyle = "#ffd23f"; ctx.font = "bold 20px system-ui, sans-serif";
-  ctx.fillText("Tekan ENTER untuk main lagi", W / 2, 392);
+  ctx.fillText("Press ENTER to play again", W / 2, 392);
 }
 
 function draw() {

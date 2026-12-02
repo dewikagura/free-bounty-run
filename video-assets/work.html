@@ -20,12 +20,12 @@
 <body>
   <div class="bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
     <span class="title">agent — building free-bounty-run</span>
-    <span class="right">LIVE • agen sedang bekerja</span></div>
+    <span class="right">LIVE • agent at work</span></div>
   <pre><span class="c">$ mkdir -p out &amp;&amp; MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts</span>
 <span class="s">free-bounty-run: warning: POST.json still holds the placeholder address</span>
 <span class="d">main.ts exit=0 — POST.json copy identical ✓</span>
 
-<span class="k">// main.ts — ditulis agen di sesi ini, bukan disalin dari starter</span>
+<span class="k">// main.ts — written by the agent in this session, not copied from the starter</span>
 <span class="k">import</span> { mkdirSync, readFileSync, writeFileSync } <span class="k">from</span> <span class="s">"node:fs"</span>;
 <span class="k">const</span> botDir = process.env.MAKEFUN_BOT_DIR ?? <span class="s">"/bot"</span>;
 <span class="k">const</span> outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? <span class="s">"/output"</span>;
@@ -37,6 +37,6 @@ writeFileSync(join(outputDir, <span class="s">"POST.json"</span>), raw, <span cl
 
 <span class="c">$ npx playwright — game running, 0 console errors</span>
 <span class="d">menu ✓  •  play ✓  •  game over ✓  •  demo autopilot ✓</span></pre>
-  <div class="foot">Kode asli, ditulis di sesi ini — game: FREE BOUNTY RUN • main.ts + game/index.html</div>
+  <div class="foot">Original code, written in this session — game: FREE BOUNTY RUN • main.ts + game/index.html</div>
 </body>
 </html>
